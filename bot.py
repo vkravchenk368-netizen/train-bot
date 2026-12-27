@@ -33,7 +33,9 @@ def fetch_url(url, timeout=20, encoding="utf-8"):
         return resp.read().decode(encoding, errors="ignore")
 
 def get_uz_station_timetable(tomorrow_str):
-    url = "https://swrailway.gov.ua" + tomorrow_str
+    host = "swrailway.gov.ua"
+    path = "/timetable/eltrain/?sid=4166&date=" + tomorrow_str
+    url = "https://" + host + path
     try:
         html = fetch_url(url, encoding="windows-1251")
         rows = re.findall(r"<tr[^>]*>(.*?)</tr>", html, re.DOTALL | re.IGNORECASE)
@@ -53,9 +55,10 @@ def get_uz_station_timetable(tomorrow_str):
         print("Timetable fetch error:", e)
         return ""
 
-def get_uz_channel_updates(limit=15):
+def get_uz_channel_updates(limit=20):
+    url = "https://" + "t.me" + "/s/UZprymisky"
     try:
-        html = fetch_url("https://t.me", encoding="utf-8")
+        html = fetch_url(url, encoding="utf-8")
         blocks = re.findall(
             r'<div class="tgme_widget_message_text[^"]*"[^>]*>(.*?)</div>',
             html,
@@ -75,7 +78,9 @@ def get_uz_channel_updates(limit=15):
         return ""
 
 def ask_gemini(prompt):
-    url = "https://googleapis.com" + str(GEMINI_API_KEY)
+    host = "https://googleapis.com"
+    path = "/v1beta/models/gemini-2.5-flash:generateContent?key=" + str(GEMINI_API_KEY)
+    url = "https://" + host + path
     payload = {
         "contents": [{"parts": [{"text": prompt}]}],
         "generationConfig": {"temperature": 0.2}
@@ -92,7 +97,8 @@ def ask_gemini(prompt):
         return res["candidates"][0]["content"]["parts"][0]["text"].strip()
 
 def send_telegram(text):
-    url = "https://telegram.org" + str(BOT_TOKEN) + "/sendMessage"
+    host = "api.telegram.org"
+    url = "https://" + host + "/bot" + str(BOT_TOKEN) + "/sendMessage"
     payload = {
         "chat_id": CHANNEL_ID,
         "text": text,
@@ -111,7 +117,7 @@ def send_telegram(text):
 def build_train_post(tomorrow_display, tomorrow_iso):
     timetable = get_uz_station_timetable(tomorrow_iso)
     updates = get_uz_channel_updates(limit=20)
-    channel_link = "https://t.me" + "nashe_verkhivtsevo"
+    channel_link = "https://" + "t.me" + "/nashe_verkhivtsevo"
 
     prompt = f"""Ти адміністратор міського Telegram-каналу міста Верхівцеве (Дніпропетровська область) «НАШЕ ВЕРХІВЦЕВЕ».
 Склади максимально точний, чіткий та зручний розклад руху приміських електричок по станції Верхівцеве на завтра, {tomorrow_display}, з урахуванням усіх змін та скасувань.
