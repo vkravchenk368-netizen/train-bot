@@ -2,10 +2,11 @@ import os
 import json
 import re
 import urllib.request
+import urllib.error
 from datetime import datetime, timezone, timedelta
 
-BOT_TOKEN = os.environ.get("BOT_TOKEN")
-GEMINI_API_KEY = os.environ.get("GEMINI_API_KEY")
+BOT_TOKEN = (os.environ.get("BOT_TOKEN") or "").strip()
+GEMINI_API_KEY = (os.environ.get("GEMINI_API_KEY") or "").strip()
 CHANNEL_ID = "@nashe_verkhivtsevo"
 STATE_FILE = "state.json"
 
@@ -78,27 +79,39 @@ def get_uz_channel_updates(limit=20):
         return ""
 
 def ask_gemini(prompt):
+    if not GEMINI_API_KEY:
+        raise RuntimeError("GEMINI_API_KEY is empty!")
     host = "generativelanguage" + ".googleapis.com"
-    path = "/v1beta/models/gemini-2.5-flash:generateContent?key=" + str(GEMINI_API_KEY)
-    url = "https://" + host + path
+    models = ["gemini-2.5-flash", "gemini-2.0-flash", "gemini-1.5-flash"]
     payload = {
         "contents": [{"parts": [{"text": prompt}]}],
         "generationConfig": {"temperature": 0.2}
     }
     data = json.dumps(payload).encode("utf-8")
-    req = urllib.request.Request(
-        url,
-        data=data,
-        headers={"Content-Type": "application/json"},
-        method="POST"
-    )
-    with urllib.request.urlopen(req, timeout=35) as resp:
-        res = json.loads(resp.read().decode("utf-8"))
-        return res["candidates"][0]["content"]["parts"][0]["text"].strip()
+    last_err = None
+    for m in models:
+        path = "/v1beta/models/" + m + ":generateContent?key=" + GEMINI_API_KEY
+        url = "https://" + host + path
+        req = urllib.request.Request(
+            url,
+            data=data,
+            headers={"Content-Type": "application/json"},
+            method="POST"
+        )
+        try:
+            with urllib.request.urlopen(req, timeout=35) as resp:
+                res = json.loads(resp.read().decode("utf-8"))
+                return res["candidates"][0]["content"]["parts"][0]["text"].strip()
+        except urllib.error.HTTPError as e:
+            print(f"Model {m} HTTP {e.code}: {e.read().decode('utf-8', errors='ignore')}")
+            last_err = e
+    raise last_err
 
 def send_telegram(text):
+    if not BOT_TOKEN:
+        raise RuntimeError("BOT_TOKEN is empty!")
     host = "api.telegram" + ".org"
-    url = "https://" + host + "/bot" + str(BOT_TOKEN) + "/sendMessage"
+    url = "https://" + host + "/bot" + BOT_TOKEN + "/sendMessage"
     payload = {
         "chat_id": CHANNEL_ID,
         "text": text,
@@ -111,8 +124,12 @@ def send_telegram(text):
         headers={"Content-Type": "application/json"},
         method="POST"
     )
-    with urllib.request.urlopen(req, timeout=20) as resp:
-        return json.loads(resp.read().decode("utf-8"))
+    try:
+        with urllib.request.urlopen(req, timeout=20) as resp:
+            return json.loads(resp.read().decode("utf-8"))
+    except urllib.error.HTTPError as e:
+        print(f"Telegram HTTP {e.code}: {e.read().decode('utf-8', errors='ignore')}")
+        raise
 
 def build_train_post(tomorrow_display, tomorrow_iso):
     timetable = get_uz_station_timetable(tomorrow_iso)
@@ -154,7 +171,6 @@ def main():
     current_minutes = now.hour * 60 + now.minute
     state = load_state()
 
-    # Вечернее окно отправки на завтра: 20:00 (1200 мин) - 20:55 (1255 мин)
     train_key = f"train_{today_str}"
     if 1200 <= current_minutes <= 1255 and not state.get(train_key):
         text = build_train_post(tomorrow_display, tomorrow_iso)
