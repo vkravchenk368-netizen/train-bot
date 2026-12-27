@@ -33,12 +33,10 @@ def fetch_url(url, timeout=15, encoding="utf-8"):
     with urllib.request.urlopen(req, timeout=timeout) as resp:
         return resp.read().decode(encoding, errors="ignore")
 
-def get_uz_station_timetable(tomorrow_str):
-    host = "swrailway" + ".gov.ua"
-    path = "/timetable/eltrain/?sid=4166&date=" + tomorrow_str
-    url = "https://" + host + path
+def get_poezdato_timetable():
+    url = "https://" + "poezdato" + ".net/raspisanie-po-stantsii/verhovtsevo/elektrichki/"
     try:
-        html = fetch_url(url, timeout=10, encoding="windows-1251")
+        html = fetch_url(url, timeout=15, encoding="utf-8")
         rows = re.findall(r"<tr[^>]*>(.*?)</tr>", html, re.DOTALL | re.IGNORECASE)
         parsed = []
         for r in rows:
@@ -53,10 +51,10 @@ def get_uz_station_timetable(tomorrow_str):
                 parsed.append(" | ".join(clean_cols))
         return "\n".join(parsed[:45])
     except Exception as e:
-        print("Timetable fetch error:", e)
+        print("Poezdato fetch error:", e)
         return ""
 
-def get_uz_channel_updates(limit=25):
+def get_uz_channel_updates(limit=30):
     url = "https://" + "t.me" + "/s/UZprymisky"
     try:
         html = fetch_url(url, timeout=15, encoding="utf-8")
@@ -73,7 +71,7 @@ def get_uz_channel_updates(limit=25):
             low = clean.lower()
             if any(k in low for k in keywords):
                 relevant.append(clean)
-        return "\n---\n".join(relevant[-8:])
+        return "\n---\n".join(relevant[-10:])
     except Exception as e:
         print("UZ channel fetch error:", e)
         return ""
@@ -81,19 +79,21 @@ def get_uz_channel_updates(limit=25):
 def find_working_model():
     host = "generativelanguage" + ".googleapis.com"
     list_url = "https://" + host + "/v1beta/models?key=" + GEMINI_API_KEY
+    bad_words = ["tts", "audio", "image", "vision", "embedding", "aqa", "learnlm"]
     try:
         raw = fetch_url(list_url, timeout=15)
         data = json.loads(raw)
         candidates = []
         for m in data.get("models", []):
-            name = m.get("name", "")
+            name = m.get("name", "").replace("models/", "")
+            low = name.lower()
             methods = m.get("supportedGenerationMethods", [])
-            if "generateContent" in methods and "flash" in name.lower():
-                candidates.append(name.replace("models/", ""))
+            if "generateContent" in methods and "flash" in low:
+                if not any(b in low for b in bad_words):
+                    candidates.append(name)
+        print("Text flash models:", candidates)
         if candidates:
             return candidates[0]
-    except urllib.error.HTTPError as e:
-        print("Model list HTTP", e.code, e.read().decode("utf-8", errors="ignore"))
     except Exception as e:
         print("Model list error:", e)
     return "gemini-2.5-flash"
@@ -150,9 +150,9 @@ def send_telegram(text):
             print("Telegram HTTP", e.code, e.read().decode("utf-8", errors="ignore"))
             raise
 
-def build_train_post(tomorrow_display, tomorrow_iso):
-    timetable = get_uz_station_timetable(tomorrow_iso)
-    updates = get_uz_channel_updates(limit=25)
+def build_train_post(tomorrow_display):
+    timetable = get_poezdato_timetable()
+    updates = get_uz_channel_updates(limit=30)
     channel_link = "https://" + "t.me" + "/nashe_verkhivtsevo"
 
     prompt = f"""Ти адміністратор міського Telegram-каналу міста Верхівцеве (Дніпропетровська область) «НАШЕ ВЕРХІВЦЕВЕ».
@@ -173,8 +173,8 @@ def build_train_post(tomorrow_display, tomorrow_iso):
 - В самому кінці обов'язково додай рівно цей рядок:
 👉 Підписатися на НАШЕ ВЕРХІВЦЕВЕ: {channel_link}
 
-Офіційна таблиця по станції Верхівцеве на {tomorrow_display}:
-{timetable if timetable else "Сайт ПЗ тимчасово не відповідає з-за кордону, спирайся лише на перевірені дані каналу УЗ нижче."}
+Таблиця електричок по станції Верхівцеве:
+{timetable if timetable else "Таблиця тимчасово не завантажилась, спирайся лише на офіційні повідомлення каналу УЗ нижче."}
 
 Останні офіційні повідомлення «Укрзалізниця: приміські поїзди» по регіону:
 {updates if updates else "Свіжих повідомлень про додаткові скасування по напрямку немає."}
@@ -185,14 +185,15 @@ def main():
     now = datetime.now(KYIV_TZ)
     tomorrow = now + timedelta(days=1)
     today_str = now.strftime("%Y-%m-%d")
-    tomorrow_iso = tomorrow.strftime("%Y-%m-%d")
     tomorrow_display = tomorrow.strftime("%d.%m.%Y")
     current_minutes = now.hour * 60 + now.minute
     state = load_state()
 
+    is_manual = os.environ.get("GITHUB_EVENT_NAME") == "workflow_dispatch"
     train_key = f"train_{today_str}"
-    if 1200 <= current_minutes <= 1255 and not state.get(train_key):
-        text = build_train_post(tomorrow_display, tomorrow_iso)
+
+    if is_manual or (1200 <= current_minutes <= 1255 and not state.get(train_key)):
+        text = build_train_post(tomorrow_display)
         send_telegram(text)
         state[train_key] = True
         save_state(state)
