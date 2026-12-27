@@ -90,9 +90,10 @@ def find_working_model():
             methods = m.get("supportedGenerationMethods", [])
             if "generateContent" in methods and "flash" in name.lower():
                 candidates.append(name.replace("models/", ""))
-        print("Available flash models:", candidates)
         if candidates:
             return candidates[0]
+    except urllib.error.HTTPError as e:
+        print("Model list HTTP", e.code, e.read().decode("utf-8", errors="ignore"))
     except Exception as e:
         print("Model list error:", e)
     return "gemini-2.5-flash"
@@ -115,29 +116,39 @@ def ask_gemini(prompt):
         headers={"Content-Type": "application/json"},
         method="POST"
     )
-    with urllib.request.urlopen(req, timeout=35) as resp:
-        res = json.loads(resp.read().decode("utf-8"))
-        return res["candidates"][0]["content"]["parts"][0]["text"].strip()
+    try:
+        with urllib.request.urlopen(req, timeout=35) as resp:
+            res = json.loads(resp.read().decode("utf-8"))
+            return res["candidates"][0]["content"]["parts"][0]["text"].strip()
+    except urllib.error.HTTPError as e:
+        print("Gemini HTTP", e.code, e.read().decode("utf-8", errors="ignore"))
+        raise
 
 def send_telegram(text):
     if not BOT_TOKEN:
         raise RuntimeError("BOT_TOKEN is empty!")
     host = "api.telegram" + ".org"
     url = "https://" + host + "/bot" + BOT_TOKEN + "/sendMessage"
-    payload = {
-        "chat_id": CHANNEL_ID,
-        "text": text,
-        "disable_web_page_preview": True
-    }
-    data = json.dumps(payload).encode("utf-8")
-    req = urllib.request.Request(
-        url,
-        data=data,
-        headers={"Content-Type": "application/json"},
-        method="POST"
-    )
-    with urllib.request.urlopen(req, timeout=20) as resp:
-        return json.loads(resp.read().decode("utf-8"))
+    chunks = [text[i:i+3900] for i in range(0, len(text), 3900)]
+    for part in chunks:
+        payload = {
+            "chat_id": CHANNEL_ID,
+            "text": part,
+            "disable_web_page_preview": True
+        }
+        data = json.dumps(payload).encode("utf-8")
+        req = urllib.request.Request(
+            url,
+            data=data,
+            headers={"Content-Type": "application/json"},
+            method="POST"
+        )
+        try:
+            with urllib.request.urlopen(req, timeout=20) as resp:
+                json.loads(resp.read().decode("utf-8"))
+        except urllib.error.HTTPError as e:
+            print("Telegram HTTP", e.code, e.read().decode("utf-8", errors="ignore"))
+            raise
 
 def build_train_post(tomorrow_display, tomorrow_iso):
     timetable = get_uz_station_timetable(tomorrow_iso)
@@ -145,17 +156,17 @@ def build_train_post(tomorrow_display, tomorrow_iso):
     channel_link = "https://" + "t.me" + "/nashe_verkhivtsevo"
 
     prompt = f"""Ти адміністратор міського Telegram-каналу міста Верхівцеве (Дніпропетровська область) «НАШЕ ВЕРХІВЦЕВЕ».
-Склади максимально точний, чіткий та зручний розклад руху приміських електричок по станції Верхівцеве на завтра, {tomorrow_display}, з урахуванням усіх змін та скасувань.
+Склади компактний, чіткий та зручний розклад руху приміських електричок по станції Верхівцеве на завтра, {tomorrow_display}, з урахуванням усіх змін та скасувань. Весь текст має вкладатися у 3200 символів!
 
 ПРАВИЛА:
 - Жива, природна українська мова.
 - Почни із заголовка: «🚆 Розклад електричок по станції Верхівцеве на завтра, {tomorrow_display}»
-- Розділи рейси на зрозумілі напрямки з емодзі:
+- Розділи рейси на 3 напрямки з емодзі:
   ➡️ Напрямок Дніпро (через Кам'янське)
   ⬅️ Напрямок П'ятихатки
   ↙️ Напрямок Кривий Ріг
-- Для кожного поїзда вкажи: номер, маршрут, час прибуття/відправлення по Верхівцевому та графік курсування (щоденно / по буднях / вихідних).
-- Окремим помітним блоком «⚠️ Актуальні зміни та скасування:» винеси всі скасування, скорочення маршрутів або тимчасові зміни, які є в офіційних даних нижче (якщо змін немає — напиши, що рейси курсують за плановим графіком, але нагадай стежити за оперативними оголошеннями).
+- Для кожного поїзда вкажи: номер, маршрут, час по Верхівцевому та дні курсування.
+- Окремим блоком «⚠️ Актуальні зміни та скасування:» винеси всі скасування або зміни маршрутів з офіційних даних нижче (якщо змін немає — напиши, що рейси курсують за плановим графіком).
 - СУВОРО ЗАБОРОНЕНО вигадувати номери поїздів або час, яких немає в даних нижче!
 - СУВОРО ЗАБОРОНЕНО ставити питання підписникам у кінці посту!
 - Не використовуй Markdown-зірочки (**) чи решітки (#), пиши чистим текстом з емодзі.
