@@ -25,7 +25,7 @@ def save_state(state):
     with open(STATE_FILE, "w", encoding="utf-8") as f:
         json.dump(state, f, ensure_ascii=False, indent=2)
 
-def fetch_url(url, timeout=15, encoding="utf-8"):
+def fetch_url(url, timeout=12, encoding="utf-8"):
     req = urllib.request.Request(
         url,
         headers={"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64)"}
@@ -36,7 +36,7 @@ def fetch_url(url, timeout=15, encoding="utf-8"):
 def get_poezdato_timetable():
     url = "https://" + "poezdato" + ".net/raspisanie-po-stantsii/verhovtsevo/elektrichki/"
     try:
-        html = fetch_url(url, timeout=15, encoding="utf-8")
+        html = fetch_url(url, timeout=8, encoding="utf-8")
         rows = re.findall(r"<tr[^>]*>(.*?)</tr>", html, re.DOTALL | re.IGNORECASE)
         parsed = []
         for r in rows:
@@ -49,7 +49,7 @@ def get_poezdato_timetable():
                     clean_cols.append(txt)
             if len(clean_cols) >= 3 and any(char.isdigit() for char in clean_cols[0]):
                 parsed.append(" | ".join(clean_cols))
-        return "\n".join(parsed[:45])
+        return "\n".join(parsed[:40])
     except Exception as e:
         print("Poezdato fetch error:", e)
         return ""
@@ -57,7 +57,7 @@ def get_poezdato_timetable():
 def get_uz_channel_updates(limit=30):
     url = "https://" + "t.me" + "/s/UZprymisky"
     try:
-        html = fetch_url(url, timeout=15, encoding="utf-8")
+        html = fetch_url(url, timeout=12, encoding="utf-8")
         blocks = re.findall(
             r'<div class="tgme_widget_message_text[^"]*"[^>]*>(.*?)</div>',
             html,
@@ -79,9 +79,9 @@ def get_uz_channel_updates(limit=30):
 def find_working_model():
     host = "generativelanguage" + ".googleapis.com"
     list_url = "https://" + host + "/v1beta/models?key=" + GEMINI_API_KEY
-    bad_words = ["tts", "audio", "image", "vision", "embedding", "aqa", "learnlm"]
+    bad_words = ["tts", "audio", "image", "vision", "embedding", "aqa", "learnlm", "2.5-pro"]
     try:
-        raw = fetch_url(list_url, timeout=15)
+        raw = fetch_url(list_url, timeout=12)
         data = json.loads(raw)
         candidates = []
         for m in data.get("models", []):
@@ -117,7 +117,7 @@ def ask_gemini(prompt):
         method="POST"
     )
     try:
-        with urllib.request.urlopen(req, timeout=35) as resp:
+        with urllib.request.urlopen(req, timeout=120) as resp:
             res = json.loads(resp.read().decode("utf-8"))
             return res["candidates"][0]["content"]["parts"][0]["text"].strip()
     except urllib.error.HTTPError as e:
