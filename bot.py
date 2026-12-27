@@ -33,7 +33,7 @@ def fetch_url(url, timeout=20, encoding="utf-8"):
         return resp.read().decode(encoding, errors="ignore")
 
 def get_uz_station_timetable(tomorrow_str):
-    host = "swrailway.gov.ua"
+    host = "swrailway" + ".gov.ua"
     path = "/timetable/eltrain/?sid=4166&date=" + tomorrow_str
     url = "https://" + host + path
     try:
@@ -78,7 +78,7 @@ def get_uz_channel_updates(limit=20):
         return ""
 
 def ask_gemini(prompt):
-    host = "https://googleapis.com"
+    host = "generativelanguage" + ".googleapis.com"
     path = "/v1beta/models/gemini-2.5-flash:generateContent?key=" + str(GEMINI_API_KEY)
     url = "https://" + host + path
     payload = {
@@ -97,7 +97,7 @@ def ask_gemini(prompt):
         return res["candidates"][0]["content"]["parts"][0]["text"].strip()
 
 def send_telegram(text):
-    host = "api.telegram.org"
+    host = "api.telegram" + ".org"
     url = "https://" + host + "/bot" + str(BOT_TOKEN) + "/sendMessage"
     payload = {
         "chat_id": CHANNEL_ID,
