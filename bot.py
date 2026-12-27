@@ -25,7 +25,7 @@ def save_state(state):
     with open(STATE_FILE, "w", encoding="utf-8") as f:
         json.dump(state, f, ensure_ascii=False, indent=2)
 
-def fetch_url(url, timeout=20, encoding="utf-8"):
+def fetch_url(url, timeout=15, encoding="utf-8"):
     req = urllib.request.Request(
         url,
         headers={"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64)"}
@@ -38,7 +38,7 @@ def get_uz_station_timetable(tomorrow_str):
     path = "/timetable/eltrain/?sid=4166&date=" + tomorrow_str
     url = "https://" + host + path
     try:
-        html = fetch_url(url, encoding="windows-1251")
+        html = fetch_url(url, timeout=10, encoding="windows-1251")
         rows = re.findall(r"<tr[^>]*>(.*?)</tr>", html, re.DOTALL | re.IGNORECASE)
         parsed = []
         for r in rows:
@@ -56,10 +56,10 @@ def get_uz_station_timetable(tomorrow_str):
         print("Timetable fetch error:", e)
         return ""
 
-def get_uz_channel_updates(limit=20):
+def get_uz_channel_updates(limit=25):
     url = "https://" + "t.me" + "/s/UZprymisky"
     try:
-        html = fetch_url(url, encoding="utf-8")
+        html = fetch_url(url, timeout=15, encoding="utf-8")
         blocks = re.findall(
             r'<div class="tgme_widget_message_text[^"]*"[^>]*>(.*?)</div>',
             html,
@@ -73,39 +73,51 @@ def get_uz_channel_updates(limit=20):
             low = clean.lower()
             if any(k in low for k in keywords):
                 relevant.append(clean)
-        return "\n---\n".join(relevant[-6:])
+        return "\n---\n".join(relevant[-8:])
     except Exception as e:
         print("UZ channel fetch error:", e)
         return ""
 
+def find_working_model():
+    host = "generativelanguage" + ".googleapis.com"
+    list_url = "https://" + host + "/v1beta/models?key=" + GEMINI_API_KEY
+    try:
+        raw = fetch_url(list_url, timeout=15)
+        data = json.loads(raw)
+        candidates = []
+        for m in data.get("models", []):
+            name = m.get("name", "")
+            methods = m.get("supportedGenerationMethods", [])
+            if "generateContent" in methods and "flash" in name.lower():
+                candidates.append(name.replace("models/", ""))
+        print("Available flash models:", candidates)
+        if candidates:
+            return candidates[0]
+    except Exception as e:
+        print("Model list error:", e)
+    return "gemini-2.5-flash"
+
 def ask_gemini(prompt):
     if not GEMINI_API_KEY:
         raise RuntimeError("GEMINI_API_KEY is empty!")
+    model_name = find_working_model()
     host = "generativelanguage" + ".googleapis.com"
-    models = ["gemini-2.5-flash", "gemini-2.0-flash", "gemini-1.5-flash"]
+    path = "/v1beta/models/" + model_name + ":generateContent?key=" + GEMINI_API_KEY
+    url = "https://" + host + path
     payload = {
         "contents": [{"parts": [{"text": prompt}]}],
         "generationConfig": {"temperature": 0.2}
     }
     data = json.dumps(payload).encode("utf-8")
-    last_err = None
-    for m in models:
-        path = "/v1beta/models/" + m + ":generateContent?key=" + GEMINI_API_KEY
-        url = "https://" + host + path
-        req = urllib.request.Request(
-            url,
-            data=data,
-            headers={"Content-Type": "application/json"},
-            method="POST"
-        )
-        try:
-            with urllib.request.urlopen(req, timeout=35) as resp:
-                res = json.loads(resp.read().decode("utf-8"))
-                return res["candidates"][0]["content"]["parts"][0]["text"].strip()
-        except urllib.error.HTTPError as e:
-            print(f"Model {m} HTTP {e.code}: {e.read().decode('utf-8', errors='ignore')}")
-            last_err = e
-    raise last_err
+    req = urllib.request.Request(
+        url,
+        data=data,
+        headers={"Content-Type": "application/json"},
+        method="POST"
+    )
+    with urllib.request.urlopen(req, timeout=35) as resp:
+        res = json.loads(resp.read().decode("utf-8"))
+        return res["candidates"][0]["content"]["parts"][0]["text"].strip()
 
 def send_telegram(text):
     if not BOT_TOKEN:
@@ -124,16 +136,12 @@ def send_telegram(text):
         headers={"Content-Type": "application/json"},
         method="POST"
     )
-    try:
-        with urllib.request.urlopen(req, timeout=20) as resp:
-            return json.loads(resp.read().decode("utf-8"))
-    except urllib.error.HTTPError as e:
-        print(f"Telegram HTTP {e.code}: {e.read().decode('utf-8', errors='ignore')}")
-        raise
+    with urllib.request.urlopen(req, timeout=20) as resp:
+        return json.loads(resp.read().decode("utf-8"))
 
 def build_train_post(tomorrow_display, tomorrow_iso):
     timetable = get_uz_station_timetable(tomorrow_iso)
-    updates = get_uz_channel_updates(limit=20)
+    updates = get_uz_channel_updates(limit=25)
     channel_link = "https://" + "t.me" + "/nashe_verkhivtsevo"
 
     prompt = f"""Ти адміністратор міського Telegram-каналу міста Верхівцеве (Дніпропетровська область) «НАШЕ ВЕРХІВЦЕВЕ».
@@ -155,7 +163,7 @@ def build_train_post(tomorrow_display, tomorrow_iso):
 👉 Підписатися на НАШЕ ВЕРХІВЦЕВЕ: {channel_link}
 
 Офіційна таблиця по станції Верхівцеве на {tomorrow_display}:
-{timetable if timetable else "Таблиця тимчасово недоступна, спирайся лише на перевірені дані каналу УЗ нижче."}
+{timetable if timetable else "Сайт ПЗ тимчасово не відповідає з-за кордону, спирайся лише на перевірені дані каналу УЗ нижче."}
 
 Останні офіційні повідомлення «Укрзалізниця: приміські поїзди» по регіону:
 {updates if updates else "Свіжих повідомлень про додаткові скасування по напрямку немає."}
