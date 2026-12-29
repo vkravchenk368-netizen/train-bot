@@ -155,22 +155,22 @@ def send_telegram(text):
             print("Telegram HTTP", e.code, e.read().decode("utf-8", errors="ignore"))
             raise
 
-def build_train_post(tomorrow_display):
+def build_train_post(today_display):
     updates = get_uz_channel_updates(limit=30)
     channel_link = "https://" + "t.me" + "/nashe_verkhivtsevo"
 
     prompt = f"""Ти адміністратор міського Telegram-каналу міста Верхівцеве (Дніпропетровська область) «НАШЕ ВЕРХІВЦЕВЕ».
-Склади точний, структурований пост із розкладом приміських електричок по станції Верхівцеве на завтра, {tomorrow_display}.
+Склади точний, структурований пост із розкладом приміських електричок по станції Верхівцеве на сьогодні, {today_display}.
 
 ІНСТРУКЦІЯ:
 1. Візьми за основу ПОВНИЙ БАЗОВИЙ ГРАФІК нижче (всі 8 діючих поїздів по 3 напрямках).
-2. Уважно звір його зі свіжими повідомленнями каналу «Укрзалізниця: приміські поїзди» нижче. Якщо у свіжих повідомленнях є нове скасування, затримка або зміна маршруту саме на {tomorrow_display} — обов'язково познач це біля відповідного поїзда та додай у блок «⚠️ Важливі зміни та скасування:».
-3. Почни із заголовка: «🚆 Актуальний розклад руху приміських електричок по станції Верхівцеве на завтра, {tomorrow_display}»
+2. Уважно звір його зі свіжими повідомленнями каналу «Укрзалізниця: приміські поїзди» нижче. Якщо у свіжих повідомленнях є нове скасування, затримка або зміна маршруту саме на сьогодні, {today_display} — обов'язково познач це біля відповідного поїзда та додай у блок «⚠️ Важливі зміни та скасування:».
+3. Почни із заголовка: «🚆 Актуальний розклад руху приміських електричок по станції Верхівцеве на сьогодні, {today_display}»
 4. Оформи 3 напрямки з емодзі (кожен поїзд з нового рядка через символ ▪):
    ➡️ Напрямок Дніпро / Горяїнове (через Кам'янське):
    ⬅️ Напрямок П'ятихатки:
    ↙️ Напрямок Кривий Ріг:
-5. Окремим блоком «⚠️ Важливі зміни та скасування:» перелічи чинні постійні скасування/обмеження (№6016, №6043) та будь-які нові зміни на завтра з повідомлень УЗ.
+5. Окремим блоком «⚠️ Важливі зміни та скасування:» перелічи чинні постійні скасування/обмеження (№6016, №6043) та будь-які нові зміни на сьогодні з повідомлень УЗ.
 6. СУВОРО ЗАБОРОНЕНО вживати звертання типу «рідні», «любі», «дорогі», «землячки»!
 7. СУВОРО ЗАБОРОНЕНО ставити питання підписникам у кінці посту!
 8. Не використовуй Markdown-зірочки (**) чи решітки (#), пиши чистим текстом з емодзі.
@@ -186,21 +186,20 @@ def build_train_post(tomorrow_display):
 
 def main():
     now = datetime.now(KYIV_TZ)
-    tomorrow = now + timedelta(days=1)
     today_str = now.strftime("%Y-%m-%d")
-    tomorrow_display = tomorrow.strftime("%d.%m.%Y")
+    today_display = now.strftime("%d.%m.%Y")
     current_minutes = now.hour * 60 + now.minute
     state = load_state()
 
     is_manual = os.environ.get("GITHUB_EVENT_NAME") == "workflow_dispatch"
     train_key = f"train_{today_str}"
 
-    if is_manual or (1200 <= current_minutes <= 1255 and not state.get(train_key)):
-        text = build_train_post(tomorrow_display)
+    if is_manual or (260 <= current_minutes <= 335 and not state.get(train_key)):
+        text = build_train_post(today_display)
         send_telegram(text)
         state[train_key] = True
         save_state(state)
-        print("Train schedule sent for", tomorrow_display)
+        print("Train schedule sent for", today_display)
         return
 
     print(f"No train post needed at {now.strftime('%H:%M')} Kyiv time.")
